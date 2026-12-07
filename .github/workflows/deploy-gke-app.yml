@@ -339,6 +339,13 @@ jobs:
       (needs.migrations.result == 'success' || needs.migrations.result == 'skipped')
     runs-on: ubuntu-latest
     environment: ${{ needs.set-env.outputs.env }}
+    # One Helm rollout per repo and environment at a time. Two runs that reach this job together
+    # (two PRs, or one push GitHub reports twice) would both upgrade the same release, and the
+    # second fails with "UPGRADE FAILED: release: already exists". A run waits here instead; if a
+    # third arrives meanwhile, GitHub replaces the waiting one, so the newest build deploys.
+    concurrency:
+      group: helm-rollout-${{ github.repository }}-${{ needs.set-env.outputs.env }}
+      cancel-in-progress: false
     permissions:
       id-token: write
       contents: read
