@@ -8,6 +8,11 @@ their settings in Secrets (e.g. Dagster code locations) list them in ``ENV_FROM_
 ``RESOURCES_MEMORY`` set requests = limits, which namespaces with a ResourceQuota on limits
 require.
 
+The pod is marked ``safe-to-evict: "false"`` so the cluster autoscaler does not scale its node
+down mid-migration (GKE Autopilot honours the annotation), and the Job retries a failed pod
+``BACKOFF_LIMIT`` times: an evicted or preempted pod is retried rather than failing the deploy.
+Alembic runs each upgrade in a transaction, so a retry starts from the last committed revision.
+
 Usage (from the action, env set by the step):
   python3 k8s_migrate_job.py /path/out.json
 """
@@ -21,6 +26,11 @@ import subprocess
 import sys
 from collections.abc import Mapping, Sequence
 from typing import Any
+
+# Retries after a failed pod (eviction, preemption, a node lost): 3 attempts in all.
+BACKOFF_LIMIT = 2
+# Keeps the cluster autoscaler from removing the node while the migration runs.
+POD_ANNOTATIONS = {"cluster-autoscaler.kubernetes.io/safe-to-evict": "false"}
 
 
 def parse_secret_names(text: str) -> list[str]:
@@ -107,11 +117,12 @@ def build_manifest(
             "labels": {"app.kubernetes.io/component": "migrate"},
         },
         "spec": {
-            "backoffLimit": 0,
+            "backoffLimit": BACKOFF_LIMIT,
             "ttlSecondsAfterFinished": 600,
             "template": {
                 "metadata": {
                     "labels": {"app.kubernetes.io/component": "migrate"},
+                    "annotations": dict(POD_ANNOTATIONS),
                 },
                 "spec": {
                     "serviceAccountName": sa,

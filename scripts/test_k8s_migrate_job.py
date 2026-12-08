@@ -28,7 +28,9 @@ def _container(manifest: dict) -> dict:
 
 
 class AppDefaultsTests(unittest.TestCase):
-    """The defaults (ConfigMap app-env + Secret db) keep the pre-v2.11 Job unchanged."""
+    """The defaults (ConfigMap app-env + Secret db) keep the pre-v2.11 Job, with the pod safe
+    from autoscaler eviction and two retries (2026-12-08: a scale-down killed a prod migration
+    and, with no retries, failed the deploy)."""
 
     def test_default_manifest(self) -> None:
         manifest = mod.build_manifest(
@@ -45,10 +47,15 @@ class AppDefaultsTests(unittest.TestCase):
                     "labels": {"app.kubernetes.io/component": "migrate"},
                 },
                 "spec": {
-                    "backoffLimit": 0,
+                    "backoffLimit": 2,
                     "ttlSecondsAfterFinished": 600,
                     "template": {
-                        "metadata": {"labels": {"app.kubernetes.io/component": "migrate"}},
+                        "metadata": {
+                            "labels": {"app.kubernetes.io/component": "migrate"},
+                            "annotations": {
+                                "cluster-autoscaler.kubernetes.io/safe-to-evict": "false"
+                            },
+                        },
                         "spec": {
                             "serviceAccountName": "api",
                             "restartPolicy": "Never",
